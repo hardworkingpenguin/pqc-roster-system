@@ -1,132 +1,38 @@
-type Employee = {
-  staffId: string;
-  fullName: string;
-  position: string;
-  classification: string;
-  batch: string;
-  offDay: string;
-};
+import { getAccess } from "@/lib/supabase";
+import { validateEmployee } from "@/lib/employee";
 
-const employees: Employee[] = [
-  {
-    staffId: "LC001",
-    fullName: "Demo Employee 01",
-    position: "LC",
-    classification: "Qualified",
-    batch: "Morning",
-    offDay: "Monday"
-  },
-  {
-    staffId: "LC002",
-    fullName: "Demo Employee 02",
-    position: "LC",
-    classification: "Qualified",
-    batch: "Evening",
-    offDay: "Tuesday"
-  }
-];
+const send = (body: object, status = 200) => Response.json(body, {status, headers: {"Cache-Control": "private, no-store"}});
+const fail = (message: string, status: number) => send({success: false, message}, status);
 
 export async function GET() {
-  return Response.json({
-    success: true,
-    count: employees.length,
-    data: employees
-  });
+  const access = await getAccess();
+  if (!access) return fail("Sign in required.", 401);
+  if (!access.profile) return fail("Account not authorized.", 403);
+  const {data, error} = await access.db.from("employees").select("*").order("staff_id");
+  if (error) return fail("Unable to retrieve employees.", 500);
+  return send({success: true, count: data.length, data});
 }
 
-export async function POST(request: Request) {
-  let body: unknown;
-
-  // Rule V01: Check JSON format
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json(
-      {
-        success: false,
-        message: "Invalid JSON format."
-      },
-      { status: 400 }
-    );
-  }
-
-  // Rule V02: Check required fields
-  const requiredFields = [
-    "staffId",
-    "fullName",
-    "position",
-    "classification",
-    "batch",
-    "offDay"
-  ] as const;
-
-  if (
-    typeof body !== "object" ||
-    body === null ||
-    Array.isArray(body)
-  ) {
-    return Response.json(
-      {
-        success: false,
-        message: "Invalid employee data."
-      },
-      { status: 400 }
-    );
-  }
-
-  const input = body as Record<string, unknown>;
-
-  for (const field of requiredFields) {
-    const value = input[field];
-
-    if (
-      typeof value !== "string" ||
-      value.trim() === ""
-    ) {
-      return Response.json(
-        {
-          success: false,
-          message: `${field} is required.`
-        },
-        { status: 400 }
-      );
-    }
-  }
-
-  const newEmployee: Employee = {
-    staffId: String(input.staffId).trim().toUpperCase(),
-    fullName: String(input.fullName).trim(),
-    position: String(input.position).trim(),
-    classification: String(input.classification).trim(),
-    batch: String(input.batch).trim(),
-    offDay: String(input.offDay).trim()
-  };
-
-  // Rules V03 and V04: Check duplicate Staff ID
-  const duplicate = employees.some(
-    (employee) =>
-      employee.staffId.toUpperCase() === newEmployee.staffId
-  );
-
-  if (duplicate) {
-    return Response.json(
-      {
-        success: false,
-        message: "This staff ID already exists."
-      },
-      { status: 409 }
-    );
-  }
-
-  // Rule V05: Accept valid employee
-  employees.push(newEmployee);
-
-  return Response.json(
-    {
-      success: true,
-      message: "Employee created successfully",
-      data: newEmployee
-    },
-    { status: 201 }
-  );
+async function write(request: Request, editing: boolean) {
+  const access = await getAccess();
+  if (!access) return fail("Sign in required.", 401);
+  if (!access.profile || !["admin", "supervisor"].includes(access.profile.role)) return fail("Permission denied.", 403);
+  if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return fail("Send JSON data.", 415);
+  // Cookie-based writes must originate from this application.
+  const origin = request.headers.get("origin");
+  if (!origin || origin !== new URL(request.url).origin) return fail("Invalid request origin.", 403);
+  let employee;
+  try { employee = validateEmployee(await request.json()); }
+  catch (e) { return fail(e instanceof Error ? e.message : "Invalid employee data.", 400); }
+  const {staff_id, ...fields} = employee;
+  const query = editing
+    ? access.db.from("employees").update(fields).eq("staff_id", staff_id)
+    : access.db.from("employees").insert(employee);
+  const {data, error} = await query.select().maybeSingle();
+  if (error?.code === "23505") return fail("This staff ID already exists.", 409);
+  if (error) return fail("Unable to save employee.", 400);
+  if (!data) return fail("Employee not found.", 404);
+  return send({success: true, data}, editing ? 200 : 201);
 }
+export async function POST(request: Request) { return write(request, false); }
+export async function PATCH(request: Request) { return write(request, true); }

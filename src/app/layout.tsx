@@ -1,55 +1,23 @@
-
 import type { Metadata } from "next";
-import Link from "next/link";
 import "./globals.css";
+import { configured, getAccess } from "@/lib/supabase";
+import Login from "./components/login";
+import Shell from "./components/shell";
+import { logout } from "./auth-actions";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "PQC Roster Management",
   description: "Employee and flight roster management system",
 };
 
-const navigation = [
-  { name: "Dashboard", href: "/" },
-  { name: "Employees", href: "/employees" },
-  { name: "Requests", href: "/requests" },
-  { name: "Qualifications", href: "/qualifications" },
-  { name: "Shifts", href: "/shifts" },
-  { name: "Flights", href: "/flights" },
-  { name: "Roster", href: "/roster" },
-];
-
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
-  return (
-    <html lang="en">
-      <body className="bg-slate-950 text-white">
-        <div className="min-h-screen md:flex">
-          <aside className="w-full border-slate-800 bg-slate-900 p-5 md:w-64 md:shrink-0 md:border-r">
-            <Link href="/" className="text-2xl font-bold">
-              PQC Roster
-            </Link>
-
-            <nav className="mt-8 flex flex-col gap-2">
-              {navigation.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="rounded-lg px-4 py-3 text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
-                >
-                  {item.name}
-                </Link>
-              ))}
-            </nav>
-          </aside>
-
-          <div className="min-w-0 flex-1">
-            {children}
-          </div>
-        </div>
-      </body>
-    </html>
-  );
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const access = await getAccess();
+  return <html lang="en"><body className="bg-slate-950 text-white">
+    {!configured() ? <main className="p-10"><h1 className="text-3xl font-bold">Connect your database</h1><p className="mt-4 text-slate-300">Complete the Supabase setup in SETUP.md, then restart the development server.</p></main>
+      : !access ? <Login/>
+      : !access.profile ? <main className="p-10"><h1 className="text-3xl font-bold">Account not authorized</h1><p className="mt-3">Ask your administrator to assign your account a role.</p><form action={logout}><button className="mt-5 rounded border px-4 py-2">Sign out</button></form></main>
+      : <Shell email={access.user.email ?? ""} role={access.profile.role}>{children}</Shell>}
+  </body></html>;
 }

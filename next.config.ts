@@ -2,8 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Authenticated screens must render with the current session.
+  cacheComponents: false,
   turbopack: {
     rules: {
       "*.css": {
