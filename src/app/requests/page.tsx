@@ -1,1 +1,8 @@
-export default function Page() { return <main className="p-6 md:p-10"><h1 className="text-3xl font-bold">Yêu cầu của nhân viên</h1><p className="mt-4 text-slate-400">Chức năng này đang được phát triển.</p></main>; }
+import { getAccess } from "@/lib/supabase";
+import { operationalDate } from "@/lib/operations";
+import RequestManager from "./request-manager";
+export default async function Page(){
+  const access=await getAccess();
+  if(!access?.profile)return null;
+  return <RequestManager actorId={access.user.id} staffId={access.profile.staff_id??""} role={access.profile.role} today={operationalDate(new Date().toISOString())}/>;
+}
