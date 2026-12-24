@@ -15,8 +15,8 @@ export default function Shell({ children, email, role }: {children: React.ReactN
       <Link href="/" className="text-2xl font-bold">PQC – Lịch làm việc</Link>
       <span className="mt-1 text-xs uppercase tracking-widest text-sky-400">Quản lý khai thác</span>
       <nav className="mt-8 flex flex-col gap-1">
-        {navigation.map(([name, href]) => <Link key={href} href={href} aria-current={path === href ? "page" : undefined}
-          className={"rounded-lg px-4 py-3 " + (path === href ? "bg-sky-700 text-white font-semibold" : "text-slate-300 hover:bg-slate-800")}>{name}</Link>)}
+        {navigation.map(([name, href]) => <Link key={href} href={href} aria-current={(path === href || (href !== "/" && path.startsWith(href+"/"))) ? "page" : undefined}
+          className={"rounded-lg px-4 py-3 " + ((path === href || (href !== "/" && path.startsWith(href+"/"))) ? "bg-sky-700 text-white font-semibold" : "text-slate-300 hover:bg-slate-800")}>{name}</Link>)}
       </nav>
       <div className="mt-auto pt-8">
         <div className="text-xs uppercase tracking-wider text-sky-400">{viValue(role)}</div>
