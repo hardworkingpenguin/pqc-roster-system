@@ -6,32 +6,32 @@ const fail = (message: string, status: number) => send({success: false, message}
 
 export async function GET() {
   const access = await getAccess();
-  if (!access) return fail("Sign in required.", 401);
-  if (!access.profile) return fail("Account not authorized.", 403);
+  if (!access) return fail("Yêu cầu đăng nhập.", 401);
+  if (!access.profile) return fail("Tài khoản chưa được cấp quyền.", 403);
   const {data, error} = await access.db.from("employees").select("*").order("staff_id");
-  if (error) return fail("Unable to retrieve employees.", 500);
+  if (error) return fail("Không thể tải hồ sơ nhân viên.", 500);
   return send({success: true, count: data.length, data});
 }
 
 async function write(request: Request, editing: boolean) {
   const access = await getAccess();
-  if (!access) return fail("Sign in required.", 401);
-  if (!access.profile || !["admin", "supervisor"].includes(access.profile.role)) return fail("Permission denied.", 403);
-  if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return fail("Send JSON data.", 415);
+  if (!access) return fail("Yêu cầu đăng nhập.", 401);
+  if (!access.profile || !["admin", "supervisor"].includes(access.profile.role)) return fail("Không có quyền truy cập.", 403);
+  if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return fail("Yêu cầu dữ liệu JSON.", 415);
   // Cookie-based writes must originate from this application.
   const origin = request.headers.get("origin");
-  if (!origin || origin !== new URL(request.url).origin) return fail("Invalid request origin.", 403);
+  if (!origin || origin !== new URL(request.url).origin) return fail("Nguồn yêu cầu không hợp lệ.", 403);
   let employee;
   try { employee = validateEmployee(await request.json()); }
-  catch (e) { return fail(e instanceof Error ? e.message : "Invalid employee data.", 400); }
+  catch (e) { return fail(e instanceof Error ? e.message : "Dữ liệu nhân viên không hợp lệ.", 400); }
   const {staff_id, ...fields} = employee;
   const query = editing
     ? access.db.from("employees").update(fields).eq("staff_id", staff_id)
     : access.db.from("employees").insert(employee);
   const {data, error} = await query.select().maybeSingle();
-  if (error?.code === "23505") return fail("This staff ID already exists.", 409);
-  if (error) return fail("Unable to save employee.", 400);
-  if (!data) return fail("Employee not found.", 404);
+  if (error?.code === "23505") return fail("Mã nhân viên đã tồn tại.", 409);
+  if (error) return fail("Không thể lưu nhân viên.", 400);
+  if (!data) return fail("Không tìm thấy nhân viên.", 404);
   return send({success: true, data}, editing ? 200 : 201);
 }
 export async function POST(request: Request) { return write(request, false); }

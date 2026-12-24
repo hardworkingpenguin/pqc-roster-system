@@ -1,1 +1,1 @@
-export default function Page() { return <main className="p-6 md:p-10"><h1 className="text-3xl font-bold">Roster generation</h1><p className="mt-4 text-slate-400">This module is not implemented in the foundation release.</p></main>; }
+export default function Page() { return <main className="p-6 md:p-10"><h1 className="text-3xl font-bold">Lập lịch làm việc</h1><p className="mt-4 text-slate-400">Chức năng này đang được phát triển.</p></main>; }
