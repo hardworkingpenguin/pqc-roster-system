@@ -71,7 +71,7 @@ export function buildPreview(month:string,anchor:string,staff:Staff[],shifts:Shi
   "Ngày nghỉ cố định tính theo ngày bắt đầu ca; nghỉ phép/yêu cầu cần xử lý chặn cả ca qua đêm giao với ngày đó.",
   "Giờ tuần kiểm tra đồng thời theo giờ thực tế giao tuần và số ca bắt đầu trong tuần (giả định bảo thủ); không kiểm tra pháp lý.",
   "Độ phủ thử nghiệm: 2 SUP sáng, 1 SUP 14:00, 1 SUP 22:00; tối thiểu 2 người đã đạt năng lực làm 22:00–06:00, tính cả SUP. Chưa xác nhận thành phần.",
-  "Chưa sử dụng chuyến bay, năng lực hãng/tàu bay, trọng số tối ưu hay lịch đã phát hành; không phân chuyến và không xuất bản."
+  "Bước phân ca chưa sử dụng chuyến bay, năng lực hãng/tàu bay, trọng số tối ưu hay lịch đã phát hành; mô phỏng phân chuyến là bước riêng, không xuất bản."
  ];
  if(requests.some(r=>!["annual_leave","personal_leave","preferred_shift"].includes(r.request_type)))warnings.push("Yêu cầu đổi ca/đổi ngày nghỉ hoặc yêu cầu khác chưa tự động thực thi; các ngày liên quan bị giữ để xử lý thủ công.");
  const state=staff.slice().sort((a,b)=>a.staff_id.localeCompare(b.staff_id)).map(s=>{

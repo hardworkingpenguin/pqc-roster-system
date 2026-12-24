@@ -1,6 +1,8 @@
 import {getAccess} from "@/lib/supabase";
 import {manager} from "@/lib/operations";
-import {buildPreview,cycle,demoInputs,dateMinute,minuteDate,type Staff,type Shift,type Req} from "@/lib/shift-preview";
+import {buildPreview,cycle,demoInputs,dateMinute,minuteDate,type Staff,type Shift,type Req,type Preview} from "@/lib/shift-preview";
+import {buildFlightPreview,demoFlights,flightRange,type Flight,type Qualification} from "@/lib/flight-preview";
+import {validateSettings} from "@/lib/roster-settings";
 const reply=(body:object,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
 const fail=(message:string,status=400)=>reply({success:false,message},status);
 export async function GET(){
@@ -22,11 +24,27 @@ export async function POST(req:Request){
   if(!x||typeof x.month!=="string"||typeof x.anchor!=="string"||!["demo","selected"].includes(x.source))return fail("Thông tin kỳ mô phỏng không hợp lệ.");
   const period=cycle(x.month);cycle(x.anchor);
   const through=minuteDate(dateMinute(period.end)+1440);
-  const version=await access.db.from("roster_rule_versions").select("version").order("version",{ascending:false}).limit(1).maybeSingle();
+  const version=await access.db.from("roster_rule_versions").select("version,settings").order("version",{ascending:false}).limit(1).maybeSingle();
   if(version.error||!version.data)return fail("Không thể tải phiên bản điều kiện (migration 004).",500);
+  const config=version.data;
+  const finish=async(data:Preview)=>{
+   if(x.flight===undefined||x.flight===null)return reply({success:true,data});
+   if(typeof x.flight.start!=="string"||typeof x.flight.count!=="number")return fail("Khoảng mô phỏng chuyến bay không hợp lệ.");
+   const range=flightRange(x.flight.start,x.flight.count,data),settings=validateSettings(config.settings);
+   if(data.source==="demo"){
+    const {flights,qualifications}=demoFlights(data,range.start,x.flight.count);
+    return reply({success:true,data,flights:buildFlightPreview(data,flights,qualifications,settings,range.start,x.flight.count)});
+   }
+   const [flights,qualifications]=await Promise.all([
+    access.db.from("flights").select("id,flight_number,airline_code,aircraft_code,origin,destination,flight_type,departure_at,complex,status,operational_date",{count:"exact"}).eq("status","Scheduled").eq("origin","PQC").gte("operational_date",range.start).lte("operational_date",range.end).order("departure_at").order("id").limit(1000),
+    access.db.from("qualifications").select("staff_id,airline_code,aircraft_code,authorized,complex_authorized,certificate_expiry",{count:"exact"}).in("staff_id",data.rows.map(r=>r.staff.staff_id)).limit(1000)
+   ]);
+   if(flights.error||qualifications.error||flights.count===null||qualifications.count===null||flights.count!==flights.data?.length||qualifications.count!==qualifications.data?.length)return fail("Không thể tải đầy đủ chuyến bay/năng lực (giới hạn 1000 mỗi danh mục). Hãy giảm số ngày hoặc số nhân viên.",422);
+   return reply({success:true,data,flights:buildFlightPreview(data,flights.data as Flight[],qualifications.data as Qualification[],settings,range.start,x.flight.count)});
+  };
   if(x.source==="demo"){
    const {staff,shifts,requests}=demoInputs(x.month);
-   return reply({success:true,data:buildPreview(x.month,x.anchor,staff,shifts,requests,version.data.version,"demo")});
+   return await finish(buildPreview(x.month,x.anchor,staff,shifts,requests,version.data.version,"demo"));
   }
   if(!Array.isArray(x.staffIds)||!x.staffIds.length||x.staffIds.length>150||x.staffIds.some((s:unknown)=>typeof s!=="string"||s.length>32||!s.length)||new Set(x.staffIds).size!==x.staffIds.length||x.confirm!==true)return fail("Chọn nhân viên thử nghiệm và xác nhận.");
   const [employees,shifts,requests]=await Promise.all([
@@ -36,6 +54,6 @@ export async function POST(req:Request){
   ]);
   if(employees.error||shifts.error||requests.error||employees.data?.length!==x.staffIds.length||shifts.count===null||requests.count===null||shifts.count>500||requests.count>1000)return fail("Dữ liệu bị thay đổi, thiếu hoặc vượt giới hạn; không thể mô phỏng.",422);
   const data=buildPreview(x.month,x.anchor,employees.data as Staff[],(shifts.data??[]) as Shift[],(requests.data??[]) as Req[],version.data.version,"selected");
-  return reply({success:true,data});
+  return await finish(data);
  }catch(e){return fail(e instanceof Error?e.message:"Không thể mô phỏng.");}
 }
