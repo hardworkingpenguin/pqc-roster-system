@@ -1,1 +1,9 @@
-export default function Page() { return <main className="p-6 md:p-10"><h1 className="text-3xl font-bold">Lập lịch làm việc</h1><p className="mt-4 text-slate-400">Chức năng này đang được phát triển.</p></main>; }
+import { getAccess } from "@/lib/supabase";
+import { manager } from "@/lib/operations";
+import RuleManager from "./rule-manager";
+export default async function Page(){
+ const access=await getAccess();
+ if(!access?.profile)return null;
+ if(!manager(access.profile.role))return <main className="p-6 md:p-10"><h1 className="text-3xl font-bold">Lịch làm việc</h1><p className="mt-4 text-slate-400">Chưa có lịch được phát hành.</p></main>;
+ return <RuleManager/>;
+}
