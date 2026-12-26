@@ -56,7 +56,8 @@ function blocksFor(staff:Staff,requests:Req[]){
  }
  return blocks;
 }
-export function buildPreview(month:string,anchor:string,staff:Staff[],shifts:Shift[],requests:Req[],ruleVersion:number|null,source:Preview["source"]):Preview{
+export function buildPreview(month:string,anchor:string,staff:Staff[],shifts:Shift[],requests:Req[],ruleVersion:number|null,source:Preview["source"],strategy=0):Preview{
+ const tie=(key:string)=>{let h=strategy*137;for(const c of key)h=(Math.imul(h,31)+c.charCodeAt(0))|0;return (h>>>0)%997;};
  const period=cycle(month),base=cycle(anchor),delta=monthIndex(month)-monthIndex(anchor);
  if(delta<0)throw new Error("Kỳ tham chiếu không được sau kỳ lập lịch.");
  if(!staff.length)throw new Error("Chọn ít nhất một nhân viên.");
@@ -71,7 +72,7 @@ export function buildPreview(month:string,anchor:string,staff:Staff[],shifts:Shi
   "Ngày nghỉ cố định tính theo ngày bắt đầu ca; nghỉ phép/yêu cầu cần xử lý chặn cả ca qua đêm giao với ngày đó.",
   "Giờ tuần kiểm tra đồng thời theo giờ thực tế giao tuần và số ca bắt đầu trong tuần (giả định bảo thủ); không kiểm tra pháp lý.",
   "Độ phủ thử nghiệm: 2 SUP sáng, 1 SUP 14:00, 1 SUP 22:00; tối thiểu 2 người đã đạt năng lực làm 22:00–06:00, tính cả SUP. Chưa xác nhận thành phần.",
-  "Bước phân ca chưa sử dụng chuyến bay, năng lực hãng/tàu bay, trọng số tối ưu hay lịch đã phát hành; mô phỏng phân chuyến là bước riêng, không xuất bản."
+  "Mỗi phương án phân ca theo mã ca, nhóm, nghỉ và giờ tuần; so sánh sau phân chuyến dựa trên năng lực, độ phủ và điểm phạt. Không tối ưu toàn cục."
  ];
  if(requests.some(r=>!["annual_leave","personal_leave","preferred_shift"].includes(r.request_type)))warnings.push("Yêu cầu đổi ca/đổi ngày nghỉ hoặc yêu cầu khác chưa tự động thực thi; các ngày liên quan bị giữ để xử lý thủ công.");
  const state=staff.slice().sort((a,b)=>a.staff_id.localeCompare(b.staff_id)).map(s=>{
@@ -106,7 +107,7 @@ export function buildPreview(month:string,anchor:string,staff:Staff[],shifts:Shi
    return state.flatMap(row=>{
     if(row.staff.position!==position||(qualified&&row.staff.classification!=="Qualified"))return [];
     const prefs=approvedPreference(row.staff,date);
-    return available.filter(c=>possible(row,c)).map(code=>({row,code,score:(onBatch(row.staff,code)?0:10000)+(prefs.length&&!prefs.includes(code.code)?1000:0)+row.hours*10+(row.cells[index-1]?.kind==="shift"&&row.cells[index-1].code===code.code?0:1)}));
+    return available.filter(c=>possible(row,c)).map(code=>({row,code,score:(onBatch(row.staff,code)?0:10000)+(prefs.length&&!prefs.includes(code.code)?1000:0)+row.hours*10+(strategy>0&&strategy<8?tie(row.staff.staff_id+date+code.code)/1000:row.cells[index-1]?.kind==="shift"&&row.cells[index-1].code===code.code?0:1)}));
    }).sort((a,b)=>a.score-b.score||a.row.staff.staff_id.localeCompare(b.row.staff.staff_id)||shiftMinute(a.code)-shiftMinute(b.code));
   }
   const night=codes.filter(c=>shiftMinute(c)===1320),evening=codes.filter(c=>shiftMinute(c)===840),morning=codes.filter(c=>c.category==="Morning");
@@ -121,7 +122,7 @@ export function buildPreview(month:string,anchor:string,staff:Staff[],shifts:Shi
   for(const row of state){
    if(assigned.has(row.staff.staff_id))continue;
    const pref=approvedPreference(row.staff,date);
-   const possibleCodes=codes.filter(c=>possible(row,c)&&onBatch(row.staff,c)).sort((a,b)=>Number(pref.includes(b.code))-Number(pref.includes(a.code))||Number(row.cells[index-1]?.code===b.code)-Number(row.cells[index-1]?.code===a.code)||shiftMinute(a)-shiftMinute(b));
+   const possibleCodes=codes.filter(c=>possible(row,c)&&(onBatch(row.staff,c)||(strategy>=5&&strategy<=7||strategy>=10)&&row.staff.position==="LC")).sort((a,b)=>Number(onBatch(row.staff,b))-Number(onBatch(row.staff,a))||Number(pref.includes(b.code))-Number(pref.includes(a.code))||(strategy>0&&strategy<8?tie(row.staff.staff_id+date+a.code)-tie(row.staff.staff_id+date+b.code):((strategy===9||strategy===11)&&row.staff.position==="LC"&&tie(row.staff.staff_id)%4===0)?shiftMinute(b)-shiftMinute(a):Number(row.cells[index-1]?.code===b.code)-Number(row.cells[index-1]?.code===a.code)||shiftMinute(a)-shiftMinute(b)));
    if(possibleCodes.length)assign(row,possibleCodes[0]);
    else assigned.set(row.staff.staff_id,{kind:"gap",code:"—",note:"Không có mã ca phù hợp với nhóm, khoảng nghỉ, giờ tuần hoặc yêu cầu đã duyệt."});
   }

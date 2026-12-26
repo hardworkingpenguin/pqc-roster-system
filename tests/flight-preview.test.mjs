@@ -43,7 +43,7 @@ for(const a of r.assignments){
  }
  hist.push(a);histories.set(key(a),hist);
 }
-assert.throws(()=>flightRange("2026-12-25",1,p));assert.throws(()=>flightRange(start,6,p));
+assert.throws(()=>flightRange("2026-12-25",1,p));assert.throws(()=>flightRange(start,32,p));
 const m=dateMinute(start),lc={...d.staff.find(s=>s.position==="LC"),staff_id:"ONE",classification:"Qualified"};
 const cell={kind:"shift",code:"S06",category:"Morning",start:m+360,end:m+840};
 const single={...p,rows:[{staff:lc,cells:p.dates.map((_,i)=>i===0?cell:{kind:"off",code:"OFF"}),hours:8,offCount:30,offTarget:30}]};

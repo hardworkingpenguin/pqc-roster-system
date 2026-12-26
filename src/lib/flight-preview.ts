@@ -12,7 +12,7 @@ export const localMinute=(iso:string)=>Date.parse(iso)/60000+420;
 const opDate=(m:number)=>dayString(m-360);
 const validDate=(s:string)=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
 export function flightRange(start:string,count:number,p:Pick<Preview,"start"|"end">){
- if(!validDate(start)||!Number.isInteger(count)||count<1||count>5)throw new Error("Chọn ngày hợp lệ và 1–5 ngày khai thác.");
+ if(!validDate(start)||!Number.isInteger(count)||count<1||count>31)throw new Error("Chọn ngày hợp lệ và 1–31 ngày khai thác.");
  const end=dayString(Date.parse(start)/60000+(count-1)*DAY);
  if(start<p.start||end>p.end)throw new Error("Ngày mô phỏng phải nằm trong kỳ phân ca.");
  return {start,end,dates:Array.from({length:count},(_,i)=>dayString(Date.parse(start)/60000+i*DAY))};
@@ -25,7 +25,7 @@ type Timed={flight:Flight;t:number;day:string};
 type Candidate={staffId:string;staffName:string;position:"LC"|"SUP";code:string;start:number;end:number;day:string};
 type History={f:Timed;c:Candidate;minimum:number|null;short:boolean};
 type Evaluation={ok:boolean;why:string;gap:number|null;minimum:number|null;short:boolean;densityExceeded:boolean;preferredGapMiss:boolean;score:number};
-export function buildFlightPreview(preview:Preview,flights:Flight[],qualifications:Qualification[],settings:Settings,start:string,count:number):FlightPreview{
+export function buildFlightPreview(preview:Preview,flights:Flight[],qualifications:Qualification[],settings:Settings,start:string,count:number, strategy=0, locks:Record<string,string|null>={}):FlightPreview{
  const range=flightRange(start,count,preview);
  // Treat input as full scheduled PQC departure population for the selected operational dates.
  const seen=new Set<string>(),timed:Timed[]=[];
@@ -92,7 +92,8 @@ export function buildFlightPreview(preview:Preview,flights:Flight[],qualificatio
   const densityExceeded=f.flight.flight_type==="CLC"&&recent.length+1>cap;
   // Explicit heuristic not normalized weighted optimization; workload target is soft.
   const aboveTarget=Math.max(0,dayLoad+1-(target(f.day)??dayLoad+1));
-  const score=aboveTarget*100+dayLoad*6+shiftLoad*3+(densityExceeded?20:0)+(preferredGapMiss?10:0);
+  const score=strategy===0?aboveTarget*100+dayLoad*6+shiftLoad*3+(densityExceeded?20:0)+(preferredGapMiss?10:0):
+    settings.weight_fairness*(dayLoad+1)/Math.max(1,target(f.day)??1)+settings.weight_distribution*(shiftLoad+1)/Math.max(1,target(f.day)??1)+settings.weight_density*Number(densityExceeded)+settings.weight_interval*Number(preferredGapMiss)+((strategy*17+c.staffId.split("").reduce((n,ch)=>Math.imul(n,31)+ch.charCodeAt(0),0))>>>0)%13/100;
   return {ok:true,why:"",gap,minimum,short,densityExceeded,preferredGapMiss,score};
  }
  const assignments:FlightAssignment[]=[];
@@ -100,16 +101,20 @@ export function buildFlightPreview(preview:Preview,flights:Flight[],qualificatio
   const matching=canCover(f),approved=matching.filter(c=>qualified(c,f));
   const results=approved.map(c=>({c,e:evaluate(c,f)}));
   const sort=(a:typeof results[number],b:typeof results[number])=>a.e.score-b.e.score||a.c.staffId.localeCompare(b.c.staffId)||a.c.start-b.c.start;
-  const best=results.filter(x=>x.c.position==="LC"&&x.e.ok).sort(sort)[0]??results.filter(x=>x.c.position==="SUP"&&x.e.ok).sort(sort)[0];
+  const lc=results.filter(x=>x.c.position==="LC"&&x.e.ok).sort(sort),sup=results.filter(x=>x.c.position==="SUP"&&x.e.ok).sort(sort);
+  const locked=Object.hasOwn(locks,f.flight.id);
+  const best=locked?(locks[f.flight.id]===null?undefined:[...lc,...(lc.length?[]:sup)].find(x=>x.c.staffId===locks[f.flight.id])):lc[0]??sup[0];
+  if(locked&&locks[f.flight.id]!==null&&!best)throw new Error("Khóa phân chuyến không khả thi: "+f.flight.flight_number);
   if(!best){
-   const reason=!matching.length?"Không có ca trong cửa sổ 105/15":!approved.length?"Thiếu năng lực hoặc chứng chỉ hợp lệ":[...new Set(results.map(x=>x.e.why))].filter(Boolean).join(" · ")||"Không tìm được người phù hợp";
+   const reason=locked?"Giữ chưa phân công theo điều chỉnh":!matching.length?"Không có ca trong cửa sổ 105/15":!approved.length?"Thiếu năng lực hoặc chứng chỉ hợp lệ":[...new Set(results.map(x=>x.e.why))].filter(Boolean).join(" · ")||"Không tìm được người phù hợp";
    assignments.push({flight:f.flight,staffId:null,staffName:null,position:null,shiftCode:null,shiftStart:null,shiftEnd:null,reason,gap:null,minimum:null,shortPair:false,densityExceeded:false,preferredGapMiss:false});
    continue;
   }
   const {c,e}=best;
   const history=histories.get(c.staffId)??[];history.push({f,c,minimum:e.minimum,short:e.short});histories.set(c.staffId,history);
-  assignments.push({flight:f.flight,staffId:c.staffId,staffName:c.staffName,position:c.position,shiftCode:c.code,shiftStart:c.start,shiftEnd:c.end,reason:c.position==="SUP"?"SUP dự phòng":"",gap:e.gap,minimum:e.minimum,shortPair:e.short,densityExceeded:e.densityExceeded,preferredGapMiss:e.preferredGapMiss});
+  assignments.push({flight:f.flight,staffId:c.staffId,staffName:c.staffName,position:c.position,shiftCode:c.code,shiftStart:c.start,shiftEnd:c.end,reason:locked?"Đã khóa điều chỉnh"+(c.position==="SUP"?" · SUP dự phòng":""):c.position==="SUP"?"SUP dự phòng":"",gap:e.gap,minimum:e.minimum,shortPair:e.short,densityExceeded:e.densityExceeded,preferredGapMiss:e.preferredGapMiss});
  }
+ for(const id of Object.keys(locks))if(!seen.has(id))throw new Error("Chuyến đã khóa không còn trong nguồn: "+id);
  const days=range.dates.map(date=>{
   const rows=assignments.filter(a=>a.flight.operational_date===date),assigned=rows.filter(a=>a.staffId).length;
   return {date,total:rows.length,assigned,unassigned:rows.length-assigned,season:seasons.get(date)!,eligibleLC:eligibleByDay.get(date)!.size,target:target(date),supervisor:rows.filter(a=>a.position==="SUP").length,densityExceeded:rows.filter(a=>a.densityExceeded).length,preferredGapMiss:rows.filter(a=>a.preferredGapMiss).length};
@@ -122,8 +127,8 @@ export function buildFlightPreview(preview:Preview,flights:Flight[],qualificatio
   "Mỗi người tối đa một cặp đúng khoảng cách cứng trong mỗi ca và ngày khai thác; cặp qua ranh giới dùng cả hai ngày/ca (giả định bảo thủ).",
   "SUP chỉ dự phòng khi không còn LC phù hợp, độ phủ ngày bắt đầu ca và ngày khai thác đạt; tối đa 2 chuyến theo cả ca và ngày. Chưa xác nhận khả dụng nhiệm vụ giám sát.",
   "Nhân viên đào tạo/học việc chưa được phân chuyến; sẽ bổ sung đồng hành trong bước sau.",
-  "Dùng mục tiêu tải động, khoảng cách ưu tiên và mật độ lăn 60 phút để chọn ứng viên; chưa dùng 5 trọng số chuẩn hóa, chưa tối ưu lại ca hay hoán đổi chuyến. Kết quả tham lam không đảm bảo tối ưu toàn cục.",
-  "Không lưu, không phê duyệt, không xuất bản. Dữ liệu TEST và thật chưa có cờ phân biệt."
+  "Mỗi phương án dùng phân chuyến theo thời gian và mục tiêu tải động; kết quả không đảm bảo tối ưu toàn cục. Tối ưu so sánh các phương án theo báo cáo riêng.",
+  "Chỉ lưu bản nháp thử nghiệm nếu được yêu cầu; không phát hành khai thác. Dữ liệu TEST và thật chưa có cờ phân biệt."
  ]};
 }
 export function demoFlights(preview:Preview,start:string,count:number){
@@ -131,7 +136,7 @@ export function demoFlights(preview:Preview,start:string,count:number){
  const volumes=[60,85,105,60,90],airlines=["ZZ","ZX"],aircraft=["A320","B738"];
  // All identifiers and schedules in this fixture are invented for testing.
  for(let di=0;di<range.dates.length;di++){
-  const date=range.dates[di],volume=volumes[di],base=Date.parse(date)/60000+360;
+  const date=range.dates[di],volume=volumes[di%volumes.length],base=Date.parse(date)/60000+360;
   for(let i=0;i<volume;i++){
    const t=base+Math.floor(i*1440/volume);
    const airline=airlines[i%2],type=aircraft[Math.floor(i/2)%2];
